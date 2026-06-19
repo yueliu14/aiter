@@ -467,10 +467,17 @@ def load_b_pack_k32(
     kpack_bytes: int = 16,
     elem_bytes: int = 1,
     unpack_int4: bool = False,
+    cache_modifier: int = 0,
 ) -> ir.Value:
     """Load one B pack for one MFMA(x32) micro-step.
 
     Returns an i64 Value containing 8 bytes consumed by MFMA.
+
+    cache_modifier: AMD buffer-load cache policy for the B (weight) load,
+    forwarded to the underlying buffer_load. 0 = default (L2-cached); on
+    gfx942, 2 selects the non-temporal / L2-bypass (NT1) policy, which speeds
+    up small-M MoE decode where each expert weight is read ~once and pollutes
+    L2 for no reuse. Default 0 preserves existing behavior.
     """
     if kpack_bytes not in (8, 16):
         raise ValueError(f"kpack_bytes must be 8 or 16, got {kpack_bytes!r}")
@@ -501,6 +508,7 @@ def load_b_pack_k32(
             vec_elems=4,
             elem_bytes=1,
             offset_in_bytes=True,
+            cache_modifier=cache_modifier,
         )
         packed32 = vector.extract(
             vector.bitcast(T.vec(1, T.i32), b4),
@@ -520,6 +528,7 @@ def load_b_pack_k32(
         vec_elems=vec_elems,
         elem_bytes=elem_bytes,
         offset_in_bytes=(elem_bytes == 1),
+        cache_modifier=cache_modifier,
     )
 
     b_i32x4 = vector.bitcast(T.i32x4, b16)

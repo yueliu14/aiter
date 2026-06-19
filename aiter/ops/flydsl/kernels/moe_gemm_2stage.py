@@ -108,6 +108,7 @@ def compile_moe_gemm1(
     use_cshuffle_epilog: bool | None = None,
     scale_is_bf16: bool = False,
     k_batch: int = 1,
+    weight_cache_modifier: int = 0,
 ):
     """Compile stage1 kernel (`moe_gemm1`) and return the compiled executable.
 
@@ -124,6 +125,12 @@ def compile_moe_gemm1(
     scale_is_bf16: When True, groupwise scales are bf16 (halves scale bandwidth).
     k_batch: Split-K factor. When >1, K is partitioned across k_batch CTAs that
       atomically accumulate gate/up partials. Caller must pre-zero output.
+    weight_cache_modifier: AMD buffer-load cache policy for the expert-weight (B)
+      loads. 0 = default (L2-cached). On gfx942, 2 selects the non-temporal /
+      L2-bypass (NT1) policy, which helps small-M MoE decode where each expert
+      weight is streamed in ~once and would otherwise pollute L2 with no reuse;
+      keep 0 for large-M prefill where weights are reused across tokens. Default
+      0 preserves existing behavior.
     """
 
     gpu_arch = get_hip_arch()
@@ -757,6 +764,7 @@ def compile_moe_gemm1(
                         kpack_bytes=kpack_bytes,
                         elem_bytes=w_elem_bytes,
                         unpack_int4=is_int4,
+                        cache_modifier=weight_cache_modifier,
                     )
 
                 def load_b_tile(base_k, blk_list, intra_list):
@@ -2018,6 +2026,7 @@ def compile_moe_gemm2(
     use_cshuffle_epilog: bool | None = None,
     accumulate: bool = True,
     scale_is_bf16: bool = False,
+    weight_cache_modifier: int = 0,
 ):
     """Compile stage2 kernel (`moe_gemm2`) and return the compiled executable.
 
@@ -2036,6 +2045,10 @@ def compile_moe_gemm2(
 
     `use_cshuffle_epilog` controls whether we use the LDS CShuffle epilogue before
     global atomics (recommended for performance).
+
+    weight_cache_modifier: AMD buffer-load cache policy for the expert-weight (B)
+      loads. 0 = default (L2-cached); on gfx942, 2 selects non-temporal / L2-bypass
+      (NT1) which helps small-M decode. Default 0 preserves existing behavior.
     """
     gpu_arch = get_hip_arch()
     allocator = SmemAllocator(None, arch=gpu_arch)
@@ -2612,6 +2625,7 @@ def compile_moe_gemm2(
                         kpack_bytes=kpack_bytes,
                         elem_bytes=w_elem_bytes,
                         unpack_int4=is_int4,
+                        cache_modifier=weight_cache_modifier,
                     )
 
                 def load_b_tile(base_k):
